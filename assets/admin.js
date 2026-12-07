@@ -385,28 +385,78 @@
     });
   }
 
+  // Role analytics come from a signed-in database function (rj_admin_analytics), so the numbers stay private.
+  const SB = 'https://qbubwemdvwflxvxwesrl.supabase.co', SBKEY = 'sb_publishable_zoqPKy4LSecdPN8d0M0mug_Rrejb0XR';
+  async function analytics(days) {
+    const r = await fetch(`${SB}/rest/v1/rpc/rj_admin_analytics`, { method: 'POST', headers: { apikey: SBKEY, Authorization: 'Bearer ' + SBKEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: TOKEN, p_days: days || null }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(/signed out/.test(d.message || '') ? 'Signed out' : (d.message || 'Could not load analytics'));
+    return d;
+  }
+  const pct = (a, b) => (b ? (Math.round((a / b) * 1000) / 10).toString() + '%' : '—');
+  const srcName = (r) => /dijaedadula\.com$|vercel\.app$/.test(r) ? 'Your job board (clicked through)' : /facebook\.com$|^fb$/.test(r) ? 'Facebook' : /threads\.(net|com)$/.test(r) ? 'Threads' : /linkedin\.com$/.test(r) ? 'LinkedIn' : /google\./.test(r) ? 'Google' : srcName0(r);
+  const srcName0 = (r) => ({ direct: 'Direct / bookmark', board: 'Job board', threads: 'Threads post', alert: 'Alert email', guide: 'Guide', 'micro1-funnel': 'micro1 funnel' }[r] || (String(r).startsWith('share-') ? 'Shared · ' + r.slice(6) : String(r).startsWith('c-') ? 'Category page · ' + r.slice(2) : r));
+  const csvDl = (name, rows) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' })); a.download = name; a.click(); };
+  let LDAYS = 30;
+
   async function viewLeads() {
     app.innerHTML = '<div class="adm"><p class="muted">Loading…</p></div>';
-    const d = await api({ action: 'leads' });
+    const [d, A] = await Promise.all([api({ action: 'leads' }), analytics(LDAYS).catch((e) => ({ error: e.message }))]);
     const L = d.leads || [], SH = d.shares || {};
+    const APPS = A.applications || [], ROLES = A.roles || [], T = A.totals || {};
     const prefTxt = (x) => { const p = x.alert_prefs || {}; return [...(p.where || []).map((w) => (w === 'open' ? 'Open to all' : w)), ...(p.types || []), ...(p.fields || []), ...(p.skills || [])].join(', '); };
     const byCode = {}; L.forEach((x) => { if (x.ref_code) byCode[x.ref_code] = x; });
     const joined = {}; L.forEach((x) => { if (x.referred_by) joined[x.referred_by] = (joined[x.referred_by] || 0) + 1; });
     const codes = Array.from(new Set([...Object.keys(SH), ...Object.keys(joined)]));
     const top = codes.map((c) => ({ c, who: byCode[c] ? byCode[c].email : '(unknown code)', views: (SH[c] || {}).views || 0, applies: (SH[c] || {}).applies || 0, joined: joined[c] || 0 })).sort((a, b) => b.joined - a.joined || b.applies - a.applies || b.views - a.views);
     const refBy = (x) => x.referred_by ? `${esc(byCode[x.referred_by] ? byCode[x.referred_by].email : '')} <span class="muted">${esc(x.referred_by)}</span>` : '—';
-    app.innerHTML = `<div class="adm"><div class="row between"><h1>Leads</h1><button class="btn ghost sm" id="csv">Export CSV</button></div>
-      <div class="stats"><div><b>${L.length}</b><span>emails captured</span></div><div><b>${L.filter((x) => x.alerts).length}</b><span>opted in here</span></div><div><b>${d.alert_subscribers}</b><span>active alert subscribers</span></div><div><b>${L.filter((x) => Date.now() - Date.parse(x.created_at) < 7 * 864e5).length}</b><span>last 7 days</span></div></div>
+    // Roles each person clicked Apply on (all time, newest first) and the role page they signed up on.
+    const appliedBy = {}; APPS.forEach((a) => { if (!a.email) return; (appliedBy[a.email] = appliedBy[a.email] || []).push(a); });
+    const titleOf = {}; ROLES.forEach((r) => (titleOf[r.slug] = r.title));
+    const roleLink = (slug, title) => `<a href="${esc(SITE)}/j/${esc(slug)}" target="_blank" rel="noopener">${esc(title || titleOf[slug] || slug)}</a>`;
+    // Fields roll-up
+    const F = {}; ROLES.forEach((r) => { const f = (F[r.domain] = F[r.domain] || { domain: r.domain, roles: 0, live: 0, views: 0, signups: 0, optins: 0, applies: 0, appliers: 0 }); f.roles++; if (r.status === 'live') f.live++; ['views', 'signups', 'optins', 'applies', 'appliers'].forEach((k) => (f[k] += r[k] || 0)); });
+    const fields = Object.values(F).filter((f) => f.views || f.applies || f.signups).sort((a, b) => b.applies - a.applies || b.views - a.views);
+    const roles = ROLES.filter((r) => r.views || r.applies || r.signups).sort((a, b) => b.applies - a.applies || b.signups - a.signups || b.views - a.views);
+    const range = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']].map(([n, l]) => `<button type="button" data-days="${n}" class="${LDAYS === n ? 'on' : ''}">${l}</button>`).join('');
+    const rate = (x) => `<td>${x.views}</td><td>${x.signups}<small class="muted"> · ${pct(x.signups, x.views)}</small></td><td>${x.optins}</td><td><b>${x.applies}</b><small class="muted"> · ${pct(x.applies, x.views)}</small></td>`;
+    const whenTxt = (t) => { const d = new Date(t); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
+    app.innerHTML = `<div class="adm"><div class="row between"><h1>Leads & applications</h1><button class="btn ghost sm" id="csv">Export leads CSV</button></div>
+      ${A.error ? `<p class="err">${esc(A.error)}</p>` : ''}
+      <div class="row between" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Performance</h2><div class="jchips" id="lrange" role="group" aria-label="Date range">${range}</div></div>
+      <div class="stats stats6">
+        <div><b>${T.views || 0}</b><span>role page views</span></div>
+        <div><b>${T.signups || 0}</b><span>email sign-ups${T.signups_on_roles != null ? ` · ${T.signups_on_roles} on role pages` : ''}</span></div>
+        <div><b>${T.optins || 0}</b><span>alert opt-ins · ${pct(T.optins || 0, T.signups || 0)} of sign-ups</span></div>
+        <div><b>${T.applies || 0}</b><span>apply clicks · ${T.appliers || 0} people</span></div>
+        <div><b>${pct(T.signups_on_roles || 0, T.views || 0)}</b><span>opt-in rate (role-page sign-ups ÷ views)</span></div>
+        <div><b>${pct(T.applies || 0, T.views || 0)}</b><span>apply click-through (apply clicks ÷ views)</span></div>
+      </div>
+      <p class="muted small">Views = visits to a role page. Sign-ups = emails left on that role page. Apply clicks = taps on "Apply" that opened your micro1 link (each one is logged with the person and the role). micro1 doesn't share whether they finished applying or got hired; cross-check names in your micro1 referrals.</p>
+      <h3>By field</h3>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="By field"><table class="t"><tr><th>Field</th><th class="hm">Live roles</th><th>Views</th><th>Sign-ups · rate</th><th>Opt-ins</th><th>Apply clicks · CTR</th></tr>
+      ${fields.map((f) => `<tr><td><b>${esc(f.domain)}</b></td><td class="hm">${f.live}</td>${rate(f)}</tr>`).join('') || '<tr><td colspan="6" class="muted">No activity in this period.</td></tr>'}</table></div>
+      <h3>By role</h3>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="By role"><table class="t"><tr><th>Role</th><th class="hm">Field</th><th>Views</th><th>Sign-ups · rate</th><th>Opt-ins</th><th>Apply clicks · CTR</th></tr>
+      ${roles.slice(0, 200).map((r) => `<tr><td>${roleLink(r.slug, r.title)}${r.status !== 'live' ? ` <span class="pill ${esc(r.status)}">${esc(r.status)}</span>` : ''}</td><td class="hm">${esc(r.domain)}</td>${rate(r)}</tr>`).join('') || '<tr><td colspan="6" class="muted">No activity in this period.</td></tr>'}</table></div>
+      <h3>Where views and apply clicks came from</h3>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Sources"><table class="t"><tr><th>Source</th><th>Views</th><th>Apply clicks</th></tr>
+      ${(A.sources || []).map((x) => `<tr><td>${esc(srcName(x.src))}</td><td>${x.views}</td><td><b>${x.applies}</b></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet.</td></tr>'}</table></div>
+      <div class="row between" style="margin-top:22px"><h2 style="margin:0">Applications (${APPS.length})</h2><button class="btn ghost sm" id="csv2">Export applications CSV</button></div>
+      <p class="muted small">Every Apply click: who, the exact role page, and where they came from.</p>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Applications"><table class="t"><tr><th>When</th><th>Email</th><th>Role</th><th class="hm">Field</th><th class="hm">Came from</th></tr>
+      ${APPS.slice(0, 300).map((a) => `<tr><td>${esc(whenTxt(a.at))}</td><td>${esc(a.email || '—')}</td><td>${roleLink(a.slug, a.title)}</td><td class="hm">${esc(a.domain || '')}</td><td class="hm">${esc(srcName(a.ref || 'direct'))}${a.by_code ? ` <span class="muted">via ${esc(byCode[a.by_code] ? byCode[a.by_code].email : a.by_code)}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No apply clicks in this period.</td></tr>'}</table></div>
       <h2>Top sharers</h2><p class="muted small">Every lead has a sharer code. Links they share (share icons, copy, Share this list) carry <code>?by=CODE</code>. Visits and apply clicks come from those links; "joined" is people who left their email after arriving through one. Cross-check the joined emails with your micro1 referrals.</p>
       <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Top sharers"><table class="t"><tr><th>Sharer</th><th>Code</th><th>Visits</th><th>Apply clicks</th><th>Joined</th></tr>
       ${top.slice(0, 100).map((t) => `<tr><td>${esc(t.who)}</td><td><code>${esc(t.c)}</code></td><td>${t.views}</td><td>${t.applies}</td><td><b>${t.joined}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No shared visits yet.</td></tr>'}</table></div>
-      <h2>All leads</h2>
-      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Leads table"><table class="t"><tr><th>Email</th><th>Code</th><th>Referred by</th><th>Alerts</th><th class="hm">First role</th><th class="hm">Source</th><th>Date</th></tr>
-      ${L.slice(0, 500).map((x) => `<tr><td>${esc(x.email)}</td><td><code>${esc(x.ref_code || '')}</code></td><td>${refBy(x)}</td><td>${x.alerts ? '✓' : '—'}${prefTxt(x) ? `<br><small class="muted" title="Alert choices">⚙️ ${esc(prefTxt(x))}</small>` : ''}</td><td class="hm">${esc(x.first_job || '')}</td><td class="hm">${esc(x.source || '')}</td><td>${esc(x.created_at.slice(0, 10))}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No leads yet.</td></tr>'}</table></div></div>`;
-    $('#csv').onclick = () => {
-      const rows = [['email', 'ref_code', 'referred_by_code', 'referred_by_email', 'alerts', 'first_job', 'source', 'created_at'], ...L.map((x) => [x.email, x.ref_code || '', x.referred_by || '', x.referred_by && byCode[x.referred_by] ? byCode[x.referred_by].email : '', x.alerts, x.first_job || '', x.source || '', x.created_at])];
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'remote-ai-work-leads.csv'; a.click();
-    };
+      <h2>All leads (${L.length})</h2>
+      <p class="muted small">"Applied to" shows the roles each person clicked Apply on in the selected period. "Signed up on" is the role page where they first left their email.</p>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Leads table"><table class="t"><tr><th>Email</th><th>Applied to</th><th class="hm">Signed up on</th><th>Alerts</th><th class="hm">Code</th><th class="hm">Referred by</th><th class="hm">Source</th><th>Date</th></tr>
+      ${L.slice(0, 500).map((x) => { const ap = appliedBy[x.email] || []; const uniq = []; ap.forEach((a) => { if (!uniq.some((u) => u.slug === a.slug)) uniq.push(a); }); return `<tr><td>${esc(x.email)}</td><td>${uniq.length ? uniq.map((a) => `${roleLink(a.slug, a.title)}<br><small class="muted">${esc(a.domain || '')} · ${esc(whenTxt(a.at))}</small>`).join('<br>') : '<span class="muted">—</span>'}</td><td class="hm">${x.first_job ? roleLink(x.first_job) : '<span class="muted">Board / category</span>'}</td><td>${x.alerts ? '✓' : '—'}${prefTxt(x) ? `<br><small class="muted" title="Alert choices">⚙️ ${esc(prefTxt(x))}</small>` : ''}</td><td class="hm"><code>${esc(x.ref_code || '')}</code></td><td class="hm">${refBy(x)}</td><td class="hm">${esc(x.source || '')}</td><td>${esc(x.created_at.slice(0, 10))}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">No leads yet.</td></tr>'}</table></div></div>`;
+    $$('#lrange [data-days]').forEach((b) => (b.onclick = () => { LDAYS = +b.dataset.days; viewLeads(); }));
+    $('#csv').onclick = () => csvDl('remote-ai-work-leads.csv', [['email', 'applied_roles', 'applied_fields', 'signed_up_on', 'alerts', 'alert_choices', 'ref_code', 'referred_by_code', 'referred_by_email', 'source', 'created_at'],
+      ...L.map((x) => { const ap = appliedBy[x.email] || []; const t = Array.from(new Set(ap.map((a) => a.title || a.slug))); const f = Array.from(new Set(ap.map((a) => a.domain).filter(Boolean))); return [x.email, t.join(' | '), f.join(' | '), x.first_job ? `${SITE}/j/${x.first_job}` : '', x.alerts, prefTxt(x), x.ref_code || '', x.referred_by || '', x.referred_by && byCode[x.referred_by] ? byCode[x.referred_by].email : '', x.source || '', x.created_at]; })]);
+    $('#csv2').onclick = () => csvDl('remote-ai-work-applications.csv', [['clicked_at', 'email', 'role', 'field', 'role_page', 'came_from', 'shared_by'], ...APPS.map((a) => [a.at, a.email || '', a.title || a.slug, a.domain || '', `${SITE}/j/${a.slug}`, srcName(a.ref || 'direct'), a.by_code ? (byCode[a.by_code] ? byCode[a.by_code].email : a.by_code) : ''])]);
   }
 
   async function viewAlerts() {

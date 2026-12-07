@@ -159,3 +159,8 @@ tr.dup td { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .srow b { display: block; font-size: .95rem; } .srow small { color: var(--ink-2); }
 .sfoot { border-top: 1px solid var(--line); border-bottom: 0; padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 @media (max-width: 560px) { .sfoot { grid-template-columns: 1fr; } .sfoot .btn { min-height: 48px; } }
+/* leads analytics */
+.stats.stats6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stats span { color: var(--ink-2); font-size: .85rem; }
+.adm h3 { margin: 18px 0 8px; font-size: 1.02rem; }
+@media (max-width: 640px) { .stats.stats6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stats b { font-size: 1.3rem; } }
