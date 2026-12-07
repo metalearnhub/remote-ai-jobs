@@ -181,7 +181,8 @@ tr.dup td { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .legend .lb { background: var(--accent); } .legend .ls { background: var(--pay); border-radius: 50%; } .legend .la { background: var(--warn); }
 .fun { display: grid; grid-template-columns: minmax(90px, 1.1fr) 2fr auto 52px; gap: 10px; align-items: center; padding: 6px 0; font-size: .9rem; }
 .fun small { text-align: right; font-size: .78rem; }
-.bar { height: 10px; background: var(--paper); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
-.bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
-.bar.thin { height: 5px; margin-top: 5px; max-width: 220px; border: 0; }
+.mbar { height: 10px; background: var(--paper); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+.mbar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.mbar.thin { height: 5px; margin-top: 5px; max-width: 220px; border: 0; }
 .cflag { font-size: 1.1rem; }
+.dash .stats { margin-top: 12px; }
