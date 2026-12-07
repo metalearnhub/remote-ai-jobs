@@ -34,7 +34,7 @@
   }
   // count the view (fire and forget)
   const by = () => (window.RJ_BY ? window.RJ_BY() : '');
-  post({ action: 'view', slug, ref, by: by() }).catch(() => {});
+  if (window.RJ_TRACK) window.RJ_TRACK('view', { slug, ref }); else post({ action: 'view', slug, ref, by: by() }).catch(() => {});
 
   const body = document.getElementById('passBody');
   const dom = (document.querySelector('.chip.dom') || {}).textContent || '';
@@ -55,6 +55,7 @@
       const btn = document.getElementById('instant'); btn.disabled = true; btn.textContent = 'Opening…';
       try {
         const d = await post({ action: 'go', slug, token: v.token, ref, by: by() });
+        if (window.RJ_TRACK) window.RJ_TRACK('lead', { token: v.token });
         if (d.code && d.code !== v.code) save(Object.assign({}, v, { code: d.code }));
         if (w) { w.opener = null; w.location.href = d.url; } else location.href = d.url;
         readyView(d.url);

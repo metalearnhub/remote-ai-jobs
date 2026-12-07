@@ -17,7 +17,14 @@
   window.RJ_ME = () => { const l = lead(); return l && CODE.test(l.code || '') ? l.code : ''; };
   const subs = [];
   window.RJ_ON_CODE = (f) => subs.push(f);
-  window.RJ_SET_LEAD = (v) => { store('rj_lead', JSON.stringify(v), 365); subs.forEach((f) => f()); };
+  // ---- Visit tracking (country/region/city added server-side from Vercel's geo headers; no IP stored).
+  // vid is a random per-browser id so the dashboard can count unique visitors.
+  let vid = read('rj_vid');
+  if (!/^[a-z0-9]{8,40}$/.test(vid || '')) { vid = Array.from(crypto.getRandomValues(new Uint8Array(10)), (x) => x.toString(36).padStart(2, '0')).join('').slice(0, 20); store('rj_vid', vid, 730); }
+  const inRef = () => { const q = new URLSearchParams(location.search).get('ref'); if (q) return q; try { const h = document.referrer ? new URL(document.referrer).hostname : ''; return h && h !== location.hostname ? h : ''; } catch (e) { return ''; } };
+  window.RJ_TRACK = (kind, data) => { try { fetch('/api/t', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ kind, vid, ref: inRef(), by: window.RJ_BY() }, data || {})) }).catch(() => {}); } catch (e) {} };
+  if (!/^\/(j\/|admin|vault)/.test(location.pathname)) window.RJ_TRACK('page', { page: location.pathname.replace(/\/+$/, '') || '/' });
+  window.RJ_SET_LEAD = (v) => { store('rj_lead', JSON.stringify(v), 365); subs.forEach((f) => f()); if (v && v.token) window.RJ_TRACK('lead', { token: v.token }); };
   if (me0 && me0.token && !me0.code && window.RJ_FN) {
     fetch(window.RJ_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'code', token: me0.token }) })
       .then((r) => r.json()).then((d) => { if (d.code) window.RJ_SET_LEAD(Object.assign({}, me0, { code: d.code })); }).catch(() => {});

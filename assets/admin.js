@@ -38,12 +38,12 @@
   }
 
   // ---------- views ----------
-  const LABEL = { jobs: 'Jobs', new: 'Add links', links: 'Links', threads: 'Threads', cats: 'Categories', leads: 'Leads', alerts: 'Alerts' };
+  const LABEL = { dash: 'Dashboard', jobs: 'Jobs', new: 'Add links', links: 'Links', threads: 'Threads', cats: 'Categories', leads: 'Leads', alerts: 'Alerts' };
   function setTitle(t) { document.body.dataset.ttl = t; const el = document.getElementById('ttl'); if (el) el.textContent = t; }
   function tab(t) {
     $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.t === t));
     setTitle(LABEL[t] || 'Jobs'); window.scrollTo(0, 0);
-    ({ jobs: viewJobs, new: viewAdd, links: viewLinks, threads: viewThreads, cats: viewCats, leads: viewLeads, alerts: viewAlerts }[t] || viewJobs)();
+    ({ dash: viewDash, jobs: viewJobs, new: viewAdd, links: viewLinks, threads: viewThreads, cats: viewCats, leads: viewLeads, alerts: viewAlerts }[t] || viewJobs)();
   }
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h.startsWith('edit-')) viewEdit(JOBS.find((x) => String(x.id) === h.slice(5))); else tab(h || 'jobs'); });
   async function refresh() { const d = await api({ action: 'jobs' }); JOBS = d.jobs || []; SITE = d.site || SITE; }
@@ -393,11 +393,77 @@
     if (!r.ok) throw new Error(/signed out/.test(d.message || '') ? 'Signed out' : (d.message || 'Could not load analytics'));
     return d;
   }
+  const ccName = (cc) => { if (!cc || cc === '??') return 'Unknown'; try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch (e) { return cc; } };
+  const flag = (cc) => (cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '🌐');
+  const geoTxt = (cc, city) => (cc ? `${flag(cc)} ${esc(city ? city + ', ' : '')}${esc(ccName(cc))}` : '<span class="muted">—</span>');
   const pct = (a, b) => (b ? (Math.round((a / b) * 1000) / 10).toString() + '%' : '—');
   const srcName = (r) => /dijaedadula\.com$|vercel\.app$/.test(r) ? 'Your job board (clicked through)' : /facebook\.com$|^fb$/.test(r) ? 'Facebook' : /threads\.(net|com)$/.test(r) ? 'Threads' : /linkedin\.com$/.test(r) ? 'LinkedIn' : /google\./.test(r) ? 'Google' : srcName0(r);
   const srcName0 = (r) => ({ direct: 'Direct / bookmark', board: 'Job board', threads: 'Threads post', alert: 'Alert email', guide: 'Guide', 'micro1-funnel': 'micro1 funnel' }[r] || (String(r).startsWith('share-') ? 'Shared · ' + r.slice(6) : String(r).startsWith('c-') ? 'Category page · ' + r.slice(2) : r));
   const csvDl = (name, rows) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' })); a.download = name; a.click(); };
   let LDAYS = 30;
+
+  // ---------- dashboard: traffic, countries, conversion ----------
+  function dailyChart(rows) {
+    if (!rows.length) return '<p class="muted">No visits yet.</p>';
+    const W = 720, H = 190, P = { l: 30, r: 8, t: 10, b: 24 }, n = rows.length, bw = (W - P.l - P.r) / n;
+    const max = Math.max(1, ...rows.map((r) => r.views)), y = (v) => H - P.b - (v / max) * (H - P.t - P.b);
+    const tick = Math.max(1, Math.ceil(n / 8));
+    const nice = max <= 5 ? max : Math.ceil(max / 5) * 5;
+    const grid = [0, 0.5, 1].map((f) => { const v = Math.round(nice * f); return `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" class="cg"/><text x="${P.l - 6}" y="${y(v) + 4}" class="ct" text-anchor="end">${v}</text>`; }).join('');
+    const bars = rows.map((r, i) => { const x = P.l + i * bw, d = new Date(r.dt + 'T00:00:00'); const lab = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      return `<g><title>${lab}: ${r.views} visits, ${r.visitors} visitors, ${r.signups} sign-ups, ${r.applies} apply clicks</title><rect x="${x + bw * 0.15}" y="${y(r.views)}" width="${Math.max(1, bw * 0.7)}" height="${H - P.b - y(r.views)}" rx="2" class="cb"/>${r.signups ? `<circle cx="${x + bw / 2}" cy="${y(r.views) - 7}" r="4" class="cs"/>` : ''}${r.applies ? `<rect x="${x + bw / 2 - 4}" y="${y(r.views) - (r.signups ? 22 : 11)}" width="8" height="8" rx="1.5" class="ca"/>` : ''}${i % tick === 0 ? `<text x="${x + bw / 2}" y="${H - 6}" class="ct" text-anchor="middle">${lab}</text>` : ''}</g>`; }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Visits per day">${grid}${bars}</svg><div class="legend"><span><i class="lb"></i>Visits</span><span><i class="ls"></i>Day with sign-ups</span><span><i class="la"></i>Day with apply clicks</span></div>`;
+  }
+  async function viewDash() {
+    app.innerHTML = '<div class="adm"><p class="muted">Loading…</p></div>';
+    let A;
+    try { A = await analytics(LDAYS); } catch (e) { app.innerHTML = `<div class="adm"><p class="err">${esc(e.message)}</p></div>`; return; }
+    const T = A.totals || {}, ROLES = A.roles || [], C = A.countries || [];
+    const visits = (T.views || 0) + (T.pageviews || 0);
+    const range = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [0, 'All time']].map(([n, l]) => `<button type="button" data-days="${n}" class="${LDAYS === n ? 'on' : ''}">${l}</button>`).join('');
+    const F = {}; ROLES.forEach((r) => { const f = (F[r.domain] = F[r.domain] || { domain: r.domain, live: 0, views: 0, signups: 0, optins: 0, applies: 0 }); if (r.status === 'live') f.live++; ['views', 'signups', 'optins', 'applies'].forEach((k) => (f[k] += r[k] || 0)); });
+    const fields = Object.values(F).filter((f) => f.views || f.applies || f.signups).sort((a, b) => b.applies - a.applies || b.views - a.views);
+    const roles = ROLES.filter((r) => r.views || r.applies || r.signups).sort((a, b) => b.applies - a.applies || b.signups - a.signups || b.views - a.views);
+    const rate = (x) => `<td>${x.views}</td><td>${x.signups}<small class="muted"> · ${pct(x.signups, x.views)}</small></td><td class="hm">${x.optins}</td><td><b>${x.applies}</b><small class="muted"> · ${pct(x.applies, x.views)}</small></td>`;
+    const roleLink = (slug, title) => `<a href="${esc(SITE)}/j/${esc(slug)}" target="_blank" rel="noopener">${esc(title || slug)}</a>`;
+    const known = C.filter((c) => c.cc !== '??'), unknown = C.find((c) => c.cc === '??');
+    const cmax = Math.max(1, ...known.map((c) => c.visitors || c.views));
+    const geoNote = !A.geo_since ? 'Country tracking just started: visits from now on show their country. Earlier visits are counted as Unknown.' : (A.since && Date.parse(A.geo_since) <= Date.parse(A.since)) ? '' : `Country tracking started ${new Date(A.geo_since).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}. Earlier visits are counted as Unknown.`;
+    const funnel = [['Visits', visits], ['Role page views', T.views || 0], ['Email sign-ups', T.signups || 0], ['Apply clicks', T.applies || 0]];
+    const fmax = Math.max(1, ...funnel.map((f) => f[1]));
+    app.innerHTML = `<div class="adm dash">
+      <div class="row between" style="flex-wrap:wrap;gap:8px"><h1 style="margin:0">Dashboard</h1><div class="jchips" id="lrange" role="group" aria-label="Date range">${range}</div></div>
+      <div class="stats stats8">
+        <div><b>${T.visitors || 0}</b><span>unique visitors</span></div>
+        <div><b>${visits}</b><span>visits (all pages)</span></div>
+        <div><b>${T.views || 0}</b><span>role page views</span></div>
+        <div><b>${T.signups || 0}</b><span>email sign-ups</span></div>
+        <div><b>${T.optins || 0}</b><span>alert opt-ins · ${pct(T.optins || 0, T.signups || 0)}</span></div>
+        <div><b>${T.applies || 0}</b><span>apply clicks · ${T.appliers || 0} people</span></div>
+        <div><b>${pct(T.signups_on_roles || 0, T.views || 0)}</b><span>opt-in rate on role pages</span></div>
+        <div><b>${pct(T.applies || 0, T.views || 0)}</b><span>apply click-through</span></div>
+      </div>
+      <div class="panel"><h3 style="margin-top:0">Visits per day</h3>${dailyChart(A.daily || [])}</div>
+      <div class="grid2">
+        <div class="panel"><h3 style="margin-top:0">Funnel</h3>${funnel.map(([l, v], i) => `<div class="fun"><span>${l}</span><div class="bar"><i style="width:${Math.max(2, (v / fmax) * 100)}%"></i></div><b>${v}</b>${i ? `<small class="muted" title="share of visits">${pct(v, funnel[0][1])}</small>` : '<small></small>'}</div>`).join('')}</div>
+        <div class="panel"><h3 style="margin-top:0">Where visitors come from</h3>${(A.sources || []).slice(0, 8).map((x) => `<div class="fun"><span>${esc(srcName(x.src))}</span><div class="bar"><i style="width:${Math.max(2, (x.views / Math.max(1, ...(A.sources || []).map((y) => y.views))) * 100)}%"></i></div><b>${x.views}</b><small class="muted">${x.applies ? x.applies + ' apply' : ''}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+      </div>
+      <h2>Countries</h2>${geoNote ? `<p class="muted small">${esc(geoNote)}</p>` : ''}
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Countries"><table class="t"><tr><th>Country</th><th>Visitors</th><th class="hm">Visits</th><th>Sign-ups</th><th>Apply clicks</th></tr>
+      ${known.map((c) => `<tr><td><span class="cflag">${flag(c.cc)}</span> <b>${esc(ccName(c.cc))}</b><div class="bar thin"><i style="width:${Math.max(2, ((c.visitors || c.views) / cmax) * 100)}%"></i></div></td><td>${c.visitors}</td><td class="hm">${c.views}</td><td>${c.signups}</td><td><b>${c.applies}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No country data yet. It fills in as people visit.</td></tr>'}
+      ${unknown ? `<tr class="muted"><td>🌐 Unknown (before tracking)</td><td>${unknown.visitors}</td><td class="hm">${unknown.views}</td><td>${unknown.signups}</td><td>${unknown.applies}</td></tr>` : ''}</table></div>
+      ${(A.cities || []).length ? `<h3>Top cities</h3><div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Cities"><table class="t"><tr><th>City</th><th>Visitors</th><th>Visits</th></tr>${A.cities.map((c) => `<tr><td>${flag(c.cc)} ${esc(c.city)}<small class="muted">, ${esc(ccName(c.cc))}</small></td><td>${c.visitors}</td><td>${c.views}</td></tr>`).join('')}</table></div>` : ''}
+      <h2>By field</h2>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="By field"><table class="t"><tr><th>Field</th><th>Views</th><th>Sign-ups · rate</th><th class="hm">Opt-ins</th><th>Apply clicks · CTR</th></tr>
+      ${fields.map((f) => `<tr><td><b>${esc(f.domain)}</b><br><small class="muted">${f.live} live</small></td>${rate(f)}</tr>`).join('') || '<tr><td colspan="5" class="muted">No activity in this period.</td></tr>'}</table></div>
+      <h2>By role</h2>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="By role"><table class="t"><tr><th>Role</th><th>Views</th><th>Sign-ups · rate</th><th class="hm">Opt-ins</th><th>Apply clicks · CTR</th></tr>
+      ${roles.slice(0, 200).map((r) => `<tr><td>${roleLink(r.slug, r.title)}<br><small class="muted">${esc(r.domain)}${r.status !== 'live' ? ' · ' + esc(r.status) : ''}</small></td>${rate(r)}</tr>`).join('') || '<tr><td colspan="5" class="muted">No activity in this period.</td></tr>'}</table></div>
+      ${(A.pages || []).length ? `<h2>Board & other pages</h2><div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Pages"><table class="t"><tr><th>Page</th><th>Visitors</th><th>Visits</th></tr>${A.pages.map((p) => `<tr><td><a href="${esc(SITE + p.page)}" target="_blank" rel="noopener">${esc(p.page === '/' ? 'Job board (home)' : p.page)}</a></td><td>${p.visitors}</td><td>${p.views}</td></tr>`).join('')}</table></div>` : ''}
+      <p class="muted small" style="margin-top:18px">Visitors are counted once per browser. Country and city come from the visitor's internet connection (no IP address is stored); VPN users show the VPN's country. Bots and link-preview crawlers are ignored. "Apply clicks" means your micro1 link was opened; micro1 doesn't report finished applications.</p>
+    </div>`;
+    $$('#lrange [data-days]').forEach((b) => (b.onclick = () => { LDAYS = +b.dataset.days; viewDash(); }));
+  }
 
   async function viewLeads() {
     app.innerHTML = '<div class="adm"><p class="muted">Loading…</p></div>';
@@ -423,29 +489,12 @@
     const whenTxt = (t) => { const d = new Date(t); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
     app.innerHTML = `<div class="adm"><div class="row between"><h1>Leads & applications</h1><button class="btn ghost sm" id="csv">Export leads CSV</button></div>
       ${A.error ? `<p class="err">${esc(A.error)}</p>` : ''}
-      <div class="row between" style="flex-wrap:wrap;gap:8px"><h2 style="margin:0">Performance</h2><div class="jchips" id="lrange" role="group" aria-label="Date range">${range}</div></div>
-      <div class="stats stats6">
-        <div><b>${T.views || 0}</b><span>role page views</span></div>
-        <div><b>${T.signups || 0}</b><span>email sign-ups${T.signups_on_roles != null ? ` · ${T.signups_on_roles} on role pages` : ''}</span></div>
-        <div><b>${T.optins || 0}</b><span>alert opt-ins · ${pct(T.optins || 0, T.signups || 0)} of sign-ups</span></div>
-        <div><b>${T.applies || 0}</b><span>apply clicks · ${T.appliers || 0} people</span></div>
-        <div><b>${pct(T.signups_on_roles || 0, T.views || 0)}</b><span>opt-in rate (role-page sign-ups ÷ views)</span></div>
-        <div><b>${pct(T.applies || 0, T.views || 0)}</b><span>apply click-through (apply clicks ÷ views)</span></div>
-      </div>
-      <p class="muted small">Views = visits to a role page. Sign-ups = emails left on that role page. Apply clicks = taps on "Apply" that opened your micro1 link (each one is logged with the person and the role). micro1 doesn't share whether they finished applying or got hired; cross-check names in your micro1 referrals.</p>
-      <h3>By field</h3>
-      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="By field"><table class="t"><tr><th>Field</th><th class="hm">Live roles</th><th>Views</th><th>Sign-ups · rate</th><th>Opt-ins</th><th>Apply clicks · CTR</th></tr>
-      ${fields.map((f) => `<tr><td><b>${esc(f.domain)}</b></td><td class="hm">${f.live}</td>${rate(f)}</tr>`).join('') || '<tr><td colspan="6" class="muted">No activity in this period.</td></tr>'}</table></div>
-      <h3>By role</h3>
-      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="By role"><table class="t"><tr><th>Role</th><th class="hm">Field</th><th>Views</th><th>Sign-ups · rate</th><th>Opt-ins</th><th>Apply clicks · CTR</th></tr>
-      ${roles.slice(0, 200).map((r) => `<tr><td>${roleLink(r.slug, r.title)}${r.status !== 'live' ? ` <span class="pill ${esc(r.status)}">${esc(r.status)}</span>` : ''}</td><td class="hm">${esc(r.domain)}</td>${rate(r)}</tr>`).join('') || '<tr><td colspan="6" class="muted">No activity in this period.</td></tr>'}</table></div>
-      <h3>Where views and apply clicks came from</h3>
-      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Sources"><table class="t"><tr><th>Source</th><th>Views</th><th>Apply clicks</th></tr>
-      ${(A.sources || []).map((x) => `<tr><td>${esc(srcName(x.src))}</td><td>${x.views}</td><td><b>${x.applies}</b></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing yet.</td></tr>'}</table></div>
-      <div class="row between" style="margin-top:22px"><h2 style="margin:0">Applications (${APPS.length})</h2><button class="btn ghost sm" id="csv2">Export applications CSV</button></div>
+      <p class="muted small">Traffic, countries, conversion by field and role are on the <a href="#dash">Dashboard</a>.</p>
+      <div class="row between" style="flex-wrap:wrap;gap:8px;margin-top:10px"><h2 style="margin:0">Applications (${APPS.length})</h2><div class="jchips" id="lrange" role="group" aria-label="Date range">${range}</div></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" id="csv2">Export applications CSV</button></div>
       <p class="muted small">Every Apply click: who, the exact role page, and where they came from.</p>
-      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Applications"><table class="t"><tr><th>When</th><th>Email</th><th>Role</th><th class="hm">Field</th><th class="hm">Came from</th></tr>
-      ${APPS.slice(0, 300).map((a) => `<tr><td>${esc(whenTxt(a.at))}</td><td>${esc(a.email || '—')}</td><td>${roleLink(a.slug, a.title)}</td><td class="hm">${esc(a.domain || '')}</td><td class="hm">${esc(srcName(a.ref || 'direct'))}${a.by_code ? ` <span class="muted">via ${esc(byCode[a.by_code] ? byCode[a.by_code].email : a.by_code)}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No apply clicks in this period.</td></tr>'}</table></div>
+      <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Applications"><table class="t"><tr><th>When</th><th>Email</th><th>Role</th><th class="hm">Field</th><th class="hm">From</th><th class="hm">Came from</th></tr>
+      ${APPS.slice(0, 300).map((a) => `<tr><td>${esc(whenTxt(a.at))}</td><td>${esc(a.email || '—')}</td><td>${roleLink(a.slug, a.title)}</td><td class="hm">${esc(a.domain || '')}</td><td class="hm">${geoTxt(a.country, a.city)}</td><td class="hm">${esc(srcName(a.ref || 'direct'))}${a.by_code ? ` <span class="muted">via ${esc(byCode[a.by_code] ? byCode[a.by_code].email : a.by_code)}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No apply clicks in this period.</td></tr>'}</table></div>
       <h2>Top sharers</h2><p class="muted small">Every lead has a sharer code. Links they share (share icons, copy, Share this list) carry <code>?by=CODE</code>. Visits and apply clicks come from those links; "joined" is people who left their email after arriving through one. Cross-check the joined emails with your micro1 referrals.</p>
       <div class="panel" style="overflow-x:auto" tabindex="0" aria-label="Top sharers"><table class="t"><tr><th>Sharer</th><th>Code</th><th>Visits</th><th>Apply clicks</th><th>Joined</th></tr>
       ${top.slice(0, 100).map((t) => `<tr><td>${esc(t.who)}</td><td><code>${esc(t.c)}</code></td><td>${t.views}</td><td>${t.applies}</td><td><b>${t.joined}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No shared visits yet.</td></tr>'}</table></div>
@@ -456,7 +505,7 @@
     $$('#lrange [data-days]').forEach((b) => (b.onclick = () => { LDAYS = +b.dataset.days; viewLeads(); }));
     $('#csv').onclick = () => csvDl('remote-ai-work-leads.csv', [['email', 'applied_roles', 'applied_fields', 'signed_up_on', 'alerts', 'alert_choices', 'ref_code', 'referred_by_code', 'referred_by_email', 'source', 'created_at'],
       ...L.map((x) => { const ap = appliedBy[x.email] || []; const t = Array.from(new Set(ap.map((a) => a.title || a.slug))); const f = Array.from(new Set(ap.map((a) => a.domain).filter(Boolean))); return [x.email, t.join(' | '), f.join(' | '), x.first_job ? `${SITE}/j/${x.first_job}` : '', x.alerts, prefTxt(x), x.ref_code || '', x.referred_by || '', x.referred_by && byCode[x.referred_by] ? byCode[x.referred_by].email : '', x.source || '', x.created_at]; })]);
-    $('#csv2').onclick = () => csvDl('remote-ai-work-applications.csv', [['clicked_at', 'email', 'role', 'field', 'role_page', 'came_from', 'shared_by'], ...APPS.map((a) => [a.at, a.email || '', a.title || a.slug, a.domain || '', `${SITE}/j/${a.slug}`, srcName(a.ref || 'direct'), a.by_code ? (byCode[a.by_code] ? byCode[a.by_code].email : a.by_code) : ''])]);
+    $('#csv2').onclick = () => csvDl('remote-ai-work-applications.csv', [['clicked_at', 'email', 'role', 'field', 'role_page', 'country', 'city', 'came_from', 'shared_by'], ...APPS.map((a) => [a.at, a.email || '', a.title || a.slug, a.domain || '', `${SITE}/j/${a.slug}`, a.country ? ccName(a.country) : '', a.city || '', srcName(a.ref || 'direct'), a.by_code ? (byCode[a.by_code] ? byCode[a.by_code].email : a.by_code) : ''])]);
   }
 
   async function viewAlerts() {
