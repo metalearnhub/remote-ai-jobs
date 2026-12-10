@@ -16,6 +16,35 @@
   if (W === 'open') W = '';
   const whereOk = (j) => (!W || whereKeys(j).includes(W)) && (!OPEN || openAll(j)) && (!NOUS || !usTied(j));
   let D = CAT ? (CAT.k === 'd' ? CAT.v : '') : qs.get('d') || '', S = CAT ? (CAT.k === 's' ? CAT.v : '') : qs.get('s') || '', JOBS = [], TAX = { domains: [], skills: [] };
+  // ---- Search: every word must match somewhere (title, skills, field, who can apply, type, description).
+  // Results come as the single best match, all relevant roles, and grouped by field.
+  let Q = qs.get('q') || '', G = qs.get('g') === '1' ? true : qs.get('g') === '0' ? false : null; // G null = automatic (grouped while searching)
+  const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9+#.\s-]/g, ' ');
+  const SYN = { dev: ['developer', 'development', 'engineer'], developer: ['developer', 'engineer', 'software'], coder: ['software', 'developer', 'engineer'], programmer: ['software', 'developer', 'engineer'], swe: ['software'], ml: ['machine learning', 'ml'], ai: ['ai', 'llm', 'machine learning'], law: ['legal', 'law', 'attorney'], lawyer: ['legal', 'attorney', 'lawyer'], doctor: ['physician', 'medical', 'doctor', 'medicine'], nurse: ['nurse', 'nursing', 'clinical'], medical: ['medical', 'medicine', 'physician', 'clinical', 'healthcare'], teacher: ['teacher', 'teaching', 'education', 'tutor'], tutor: ['tutor', 'teacher', 'education'], writer: ['writer', 'writing', 'editor', 'language'], math: ['math', 'mathematics'], finance: ['finance', 'financial', 'accounting'], accountant: ['accounting', 'accountant', 'finance'], design: ['design', 'designer', 'ux', 'ui'], designer: ['designer', 'design', 'ux'], ph: ['philippines'], pinoy: ['philippines'], filipino: ['philippines'], us: ['united states', 'us only', 'u.s.'], usa: ['united states', 'us only'], uk: ['united kingdom', 'uk'], latam: ['latin america'], worldwide: ['worldwide', 'no country limit', 'any country', 'open'], anywhere: ['worldwide', 'no country limit', 'any country'], fulltime: ['full-time'], parttime: ['part-time'], music: ['music', 'audio', 'sound'], video: ['video', 'recorder'], game: ['game', 'gaming'], data: ['data'], crm: ['crm'], support: ['support', 'customer'] };
+  const fieldsOf = (j) => { const e = whereOf(j) || {}; return [
+    [norm(j.title), 10], [norm(tagsOf(j).concat(j.skills || []).join(' | ')), 6], [norm(j.domain), 5],
+    [norm([e.label, e.short, (e.countries || []).join(' '), e.note].join(' ')), 4], [norm(j.job_type + ' ' + (j.pay_text || '')), 3],
+    [norm([j.about, (j.scope || []).join(' '), (j.preferred || []).join(' ')].join(' ')), 1]]; };
+  const IDX = new Map();
+  function score(j, words) {
+    let f = IDX.get(j.slug); if (!f) { f = fieldsOf(j); IDX.set(j.slug, f); }
+    let total = 0;
+    for (const w of words) {
+      const alts = [w].concat(SYN[w] || []);
+      let best = 0;
+      for (const [txt, wt] of f) for (const a of alts) {
+        const i = txt.indexOf(a); if (i < 0) continue;
+        const start = i === 0 || /[\s|(/-]/.test(txt[i - 1]), whole = start && !/[a-z0-9]/.test(txt[i + a.length] || '');
+        const v = wt * (whole ? 1.5 : start ? 1.2 : 0.6) * (a === w ? 1 : 0.85);
+        if (v > best) best = v;
+      }
+      if (!best) return 0; // every word has to match somewhere
+      total += best;
+    }
+    return total;
+  }
+  const qWords = () => Array.from(new Set(norm(Q).split(/\s+/).filter((w) => w.length > 1 || /\d/.test(w)))).slice(0, 8);
+  const mark = (txt, words) => { let h = esc(txt); if (!words.length) return h; const re = new RegExp('(' + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi'); return h.replace(re, '<mark>$1</mark>'); };
   const slugify = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
   const shareBtn = document.getElementById('share');
   function setShare() {
@@ -32,14 +61,41 @@
   const cut = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t.length <= n) return t; const c = t.slice(0, n); return c.slice(0, c.lastIndexOf(' ')).replace(/[,;:.\s]+$/, '') + '…'; };
   const tagsOf = (j) => (j.tags && j.tags.length ? j.tags : (j.skills || []).slice(0, 3));
   function sync() {
-    if (CAT) return;
-    const u = new URL(location.href); D ? u.searchParams.set('d', D) : u.searchParams.delete('d'); S ? u.searchParams.set('s', S) : u.searchParams.delete('s'); W ? u.searchParams.set('w', W) : u.searchParams.delete('w'); OPEN ? u.searchParams.set('open', '1') : u.searchParams.delete('open'); NOUS ? u.searchParams.set('nous', '1') : u.searchParams.delete('nous');
+    if (CAT) { const u = new URL(location.href); Q ? u.searchParams.set('q', Q) : u.searchParams.delete('q'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); return; }
+    const u = new URL(location.href); D ? u.searchParams.set('d', D) : u.searchParams.delete('d'); S ? u.searchParams.set('s', S) : u.searchParams.delete('s'); W ? u.searchParams.set('w', W) : u.searchParams.delete('w'); OPEN ? u.searchParams.set('open', '1') : u.searchParams.delete('open'); NOUS ? u.searchParams.set('nous', '1') : u.searchParams.delete('nous'); Q ? u.searchParams.set('q', Q) : u.searchParams.delete('q'); G === null ? u.searchParams.delete('g') : u.searchParams.set('g', G ? '1' : '0');
     history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
   }
   function chip(label, n, on, kind) { return `<button type="button" class="fchip${on ? ' on' : ''}" data-k="${kind}" data-v="${esc(label)}" aria-pressed="${on}">${esc(label)}${n != null ? ` <i>${n}</i>` : ''}</button>`; }
+  function card(j, words, top) {
+    return `<a class="card${top ? ' topcard' : ''}" href="/j/${esc(j.slug)}"><div>${top ? '<div class="topbadge">★ Best match</div>' : ''}${whereOf(j) ? `<div class="where ${whereCls(whereOf(j))}"><b>${esc(whereOf(j).label)}</b></div>` : ''}<div class="chips" style="margin:0"><span class="chip dom">${esc(j.domain)}</span><span class="chip">${esc(j.job_type || 'Remote')}</span></div>
+      <h3>${mark(j.title, words)}</h3><span class="muted small">${esc(cut(j.about, 160))}</span>
+      ${tagsOf(j).length ? `<div class="tags">${tagsOf(j).slice(0, 4).map((t) => `<span>${mark(t, words)}</span>`).join('')}</div>` : ''}</div>
+      <div class="pay">${esc(j.pay_text || '')}<small>as posted · ${esc(j.company || '')}</small></div></a>`;
+  }
+  function searchBar() {
+    const fl = document.getElementById('filters'); if (!fl || document.getElementById('qbox')) return;
+    const box = document.createElement('div'); box.className = 'qbox'; box.id = 'qbox';
+    box.innerHTML = `<label class="qin"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="q" placeholder="Search roles, skills, fields, countries…" aria-label="Search roles" autocomplete="off" enterkeyhint="search"><button type="button" class="qx" id="qx" aria-label="Clear search" hidden>✕</button></label>
+      <div class="qview" role="group" aria-label="Show results"><button type="button" data-g="0">List</button><button type="button" data-g="1">Fields</button></div>`;
+    fl.parentNode.insertBefore(box, fl);
+    const inp = document.getElementById('q'); inp.value = Q;
+    let t; inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { Q = inp.value.trim(); sync(); draw(); }, 140); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } if (e.key === 'Escape') { inp.value = ''; Q = ''; sync(); draw(); } });
+    document.getElementById('qx').onclick = () => { inp.value = ''; Q = ''; sync(); draw(); inp.focus(); };
+    box.querySelector('.qview').addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (!b) return; G = b.dataset.g === '1'; sync(); draw(); });
+  }
   function draw() {
+    searchBar();
+    const words = qWords();
     const inD = JOBS.filter((j) => !D || j.domain === D);
-    const shown = inD.filter((j) => (!S || tagsOf(j).includes(S)) && whereOk(j));
+    const filtered = inD.filter((j) => (!S || tagsOf(j).includes(S)) && whereOk(j));
+    let shown = filtered, scores = new Map();
+    if (words.length) { filtered.forEach((j) => { const v = score(j, words); if (v) scores.set(j.slug, v); }); shown = filtered.filter((j) => scores.has(j.slug)).sort((a, b) => scores.get(b.slug) - scores.get(a.slug)); }
+    const grouped = G === null ? words.length > 0 && !D : G;
+    const qx = document.getElementById('qx'); if (qx) qx.hidden = !Q;
+    // While searching, field and skill chips step aside (matching fields show above the results instead).
+    const flx = document.getElementById('filters'); if (flx) flx.classList.toggle('qon', words.length > 0);
+    document.querySelectorAll('.qview [data-g]').forEach((b) => { const on = (b.dataset.g === '1') === grouped; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const fw = document.getElementById('fwhere');
     if (fw) {
       let sw = document.getElementById('fsw');
@@ -59,14 +115,36 @@
     const skills = Object.entries(sc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12);
     if (fs) fs.innerHTML = skills.length > 1 || S ? `<span class="muted small">Skills:</span>` + skills.map(([n, c]) => chip(n, c, S === n, 's')).join('') + (S && !sc[S] ? chip(S, 0, true, 's') : '') : '';
     if (fl) fl.hidden = JOBS.length < 2;
-    document.getElementById('count').innerHTML = `${shown.length} role${shown.length === 1 ? '' : 's'}${(!CAT && (D || S)) || W || OPEN || NOUS ? ' · <a href="/" id="clr">clear filters</a>' : ''}`;
+    document.getElementById('count').innerHTML = `${shown.length} role${shown.length === 1 ? '' : 's'}${words.length ? ` for “${esc(Q)}”` : ''}${(!CAT && (D || S)) || W || OPEN || NOUS || Q ? ' · <a href="/" id="clr">clear</a>' : ''}`;
     setShare();
-    const clr = document.getElementById('clr'); if (clr) clr.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = false; sync(); draw(); };
-    list.innerHTML = shown.length ? shown.map((j) => `<a class="card" href="/j/${esc(j.slug)}"><div>${whereOf(j) ? `<div class="where ${whereCls(whereOf(j))}"><b>${esc(whereOf(j).label)}</b></div>` : ''}<div class="chips" style="margin:0"><span class="chip dom">${esc(j.domain)}</span><span class="chip">${esc(j.job_type || 'Remote')}</span></div>
-      <h3>${esc(j.title)}</h3><span class="muted small">${esc(cut(j.about, 160))}</span>
-      ${tagsOf(j).length ? `<div class="tags">${tagsOf(j).slice(0, 4).map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : ''}</div>
-      <div class="pay">${esc(j.pay_text || '')}<small>as posted · ${esc(j.company || '')}</small></div></a>`).join('')
-      : CAT ? '<div class="empty">Nothing open here right now. Leave your email above to hear when the next one opens, or <a href="/">see all roles</a>.</div>' : '<div class="empty">No open roles match this filter right now. <a href="/">See all roles</a> or leave your email above to hear when one opens.</div>';
+    const clr = document.getElementById('clr'); if (clr) clr.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = false; Q = ''; const qi = document.getElementById('q'); if (qi) qi.value = ''; sync(); draw(); };
+    if (!shown.length) {
+      // Nothing matches: say so, and offer the closest fields and the same search without filters.
+      const anyAll = words.length ? JOBS.filter((j) => score(j, words)).length : 0;
+      list.innerHTML = words.length ? `<div class="empty">No open roles match <b>“${esc(Q)}”</b>${filtered.length !== JOBS.length ? ' with these filters' : ''}.${anyAll && filtered.length !== JOBS.length ? ` <a href="#" id="qall">See ${anyAll} match${anyAll === 1 ? '' : 'es'} without filters</a>.` : ''} Try a shorter word, a skill or a field, or leave your email above to hear when one opens.</div>`
+        : CAT ? '<div class="empty">Nothing open here right now. Leave your email above to hear when the next one opens, or <a href="/">see all roles</a>.</div>' : '<div class="empty">No open roles match this filter right now. <a href="/">See all roles</a> or leave your email above to hear when one opens.</div>';
+      const qa = document.getElementById('qall'); if (qa) qa.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = false; sync(); draw(); };
+      return;
+    }
+    let html = '';
+    // Single best match: shown on its own when it clearly beats the rest.
+    let rest = shown;
+    if (words.length) {
+      const s0 = scores.get(shown[0].slug), s1 = shown[1] ? scores.get(shown[1].slug) : 0;
+      if (shown.length === 1 || s0 >= s1 * 1.35) { html += card(shown[0], words, true); rest = shown.slice(1); }
+      // Fields that match the search, as quick filters
+      const fc = {}; shown.forEach((j) => (fc[j.domain] = (fc[j.domain] || 0) + 1));
+      const fk = Object.keys(fc).sort((a, b) => fc[b] - fc[a]);
+      if (fk.length > 1 && !D && !CAT) html = `<div class="qfields"><span class="muted small">In fields:</span>${fk.map((k) => `<button type="button" class="fchip" data-k="d" data-v="${esc(k)}">${esc(k)} <i>${fc[k]}</i></button>`).join('')}</div>` + html;
+    }
+    if (grouped && rest.length) {
+      const by = {}; rest.forEach((j) => (by[j.domain] = by[j.domain] || []).push(j));
+      const order = Object.keys(by).sort((a, b) => (words.length ? Math.max(...by[b].map((j) => scores.get(j.slug))) - Math.max(...by[a].map((j) => scores.get(j.slug))) : 0) || by[b].length - by[a].length || a.localeCompare(b));
+      html += order.map((k) => `<section class="grp"><div class="ghead"><h3>${esc(k)} <i>${by[k].length}</i></h3>${!CAT && !D ? `<button type="button" class="linkish" data-k="d" data-v="${esc(k)}">See only these →</button>` : ''}</div>${by[k].map((j) => card(j, words)).join('')}</section>`).join('');
+    } else if (rest.length) {
+      html += (words.length && rest.length !== shown.length ? `<div class="ghead"><h3>More matches <i>${rest.length}</i></h3></div>` : '') + rest.map((j) => card(j, words)).join('');
+    }
+    list.innerHTML = html;
   }
   const flEl = document.getElementById('filters');
   if (flEl) flEl.addEventListener('change', (e) => {
@@ -80,6 +158,10 @@
     if (b.dataset.k === 'd') { D = b.dataset.v === 'All fields' ? '' : (D === b.dataset.v ? '' : b.dataset.v); S = ''; }
     else S = S === b.dataset.v ? '' : b.dataset.v;
     sync(); draw();
+  });
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-k="d"]'); if (!b || CAT) return;
+    e.preventDefault(); D = b.dataset.v; S = ''; sync(); draw(); document.getElementById('filters').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   Promise.all([fetch(FN + '?a=list').then((r) => r.json()), fetch(FN + '?a=taxonomy').then((r) => r.json()).catch(() => ({}))]).then(([d, t]) => {
     JOBS = d.jobs || []; TAX = { domains: (t && t.domains) || [], skills: (t && t.skills) || [] };
