@@ -2,6 +2,14 @@
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/m/:k/guide",
+      "destination": "/api/m?k=:k&p=guide"
+    },
+    {
+      "source": "/m/:k",
+      "destination": "/api/m?k=:k"
+    },
+    {
       "source": "/agent/:k",
       "destination": "/api/agent?k=:k"
     },

@@ -2,4 +2,5 @@ User-agent: *
 Disallow: /admin
 Disallow: /vault
 Disallow: /agent
+Disallow: /m/
 Sitemap: https://jobs.dijaedadula.com/sitemap.xml
