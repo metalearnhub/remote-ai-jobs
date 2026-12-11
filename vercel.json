@@ -2,6 +2,10 @@
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/agent/:k",
+      "destination": "/api/agent?k=:k"
+    },
+    {
       "source": "/vault/:slug",
       "destination": "/vault"
     },
