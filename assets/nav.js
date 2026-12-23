@@ -63,3 +63,14 @@ document.querySelectorAll('.sbtoggle').forEach((b) => b.addEventListener('click'
   const box = b.closest('.subbox'); box.classList.add('open'); b.setAttribute('aria-expanded', 'true');
   const e = box.querySelector('input[type=email]'); if (e) e.focus();
 }));
+// Arriving at /#sub (e.g. from the 404 page): open the alerts box and bring it into view.
+(function () {
+  const go = () => {
+    if (location.hash !== '#sub') return;
+    const box = document.getElementById('sub'); if (!box) return;
+    box.classList.add('open'); const t = box.querySelector('.sbtoggle'); if (t) t.setAttribute('aria-expanded', 'true');
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const e = box.querySelector('input[type=email]'); if (e) setTimeout(() => e.focus({ preventScroll: true }), 400);
+  };
+  go(); window.addEventListener('hashchange', go);
+})();
