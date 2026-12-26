@@ -94,8 +94,21 @@
     document.getElementById('qx').onclick = () => { inp.value = ''; Q = ''; sync(); draw(); inp.focus(); };
     box.querySelector('.qview').addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (!b) return; G = b.dataset.g === '1'; sync(); draw(); });
   }
+  // Layout: list (one per row) or grid (3 columns on wide screens); remembered on this device.
+  let LAY = (() => { try { return localStorage.getItem('rj_layout') || 'list'; } catch (e) { return 'list'; } })();
+  function layoutCtl() {
+    list.classList.toggle('grid', LAY === 'grid');
+    if (document.getElementById('lay')) { document.querySelectorAll('#lay [data-lay]').forEach((b) => { const on = b.dataset.lay === LAY; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); return; }
+    const cnt = document.getElementById('count'); if (!cnt) return;
+    const g = document.createElement('div'); g.id = 'lay'; g.className = 'qview lay'; g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Layout');
+    g.innerHTML = '<button type="button" data-lay="list" title="List view" aria-label="List view"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button type="button" data-lay="grid" title="Grid view" aria-label="Grid view"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>';
+    cnt.parentNode.insertBefore(g, cnt.nextSibling);
+    g.addEventListener('click', (e) => { const b = e.target.closest('[data-lay]'); if (!b) return; LAY = b.dataset.lay; try { localStorage.setItem('rj_layout', LAY); } catch (x) {} layoutCtl(); });
+    layoutCtl();
+  }
+  layoutCtl();
   function draw() {
-    searchBar();
+    searchBar(); layoutCtl();
     const words = qWords();
     const inD = JOBS.filter((j) => !D || j.domain === D);
     const filtered = inD.filter((j) => (!S || tagsOf(j).includes(S)) && whereOk(j));
