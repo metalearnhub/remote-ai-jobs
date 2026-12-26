@@ -12,9 +12,18 @@
   // Switches: "Open to all countries" (no country limit and no U.S.-only credential) and "Hide US-only".
   const usTied = (j) => { const e = whereOf(j); if (!e) return false; return (e.countries || []).includes('United States') || /U\.S\./.test(e.label || '') || /U\.S\. (bar|law|military)|eligible to work in the U\.S/.test(e.note || ''); };
   const openAll = (j) => { const e = whereOf(j); return !e || (e.kind !== 'countries' && !usTied(j)); };
+  // "Easy to start": roles most people can apply to without years of experience, a licence or a degree
+  // (generalist, annotation, rating, phone/video recording, student roles).
+  const EASY_YES = /generalist|recorder|recording|gravador|data collect|data entry|data contributor|annotat|label(l)?er|labeling|college students|\bstudents\b|evaluator|rater|transcri|smartphone|iphone/i;
+  const EASY_NO = /\b\d+\+?\s*(years|yrs)\b|licen[cs]ed|board[- ]certif|\bphd\b|master'?s degree|\bbs in\b|bachelor'?s degree in|attorney|physician|\bsenior\b|\blead\b|principal|python|top-ranked|professional photographer|tax return|law school|\bexpert\b|manager|loan/i;
+  const EASY = new Map();
+  const isEasy = (j) => { if (EASY.has(j.slug)) return EASY.get(j.slug); const t = j.title + ' | ' + (j.preferred || []).join(' | ') + ' | ' + (j.scope || []).join(' | ');
+    const v = (j.domain === 'Generalist' || EASY_YES.test(j.title)) && !EASY_NO.test(t); EASY.set(j.slug, v); return v; };
+  const needsKit = (j) => /smartphone|iphone|pixel|galaxy|camera|insta360|360°|gopro|head strap|phone mount/i.test(j.title + ' ' + (j.preferred || []).join(' '));
+  let EZ = qs.get('easy') === '1';
   let OPEN = qs.get('open') === '1' || W === 'open', NOUS = qs.get('nous') === '1';
   if (W === 'open') W = '';
-  const whereOk = (j) => (!W || whereKeys(j).includes(W)) && (!OPEN || openAll(j)) && (!NOUS || !usTied(j));
+  const whereOk = (j) => (!EZ || isEasy(j)) && (!W || whereKeys(j).includes(W)) && (!OPEN || openAll(j)) && (!NOUS || !usTied(j));
   let D = CAT ? (CAT.k === 'd' ? CAT.v : '') : qs.get('d') || '', S = CAT ? (CAT.k === 's' ? CAT.v : '') : qs.get('s') || '', JOBS = [], TAX = { domains: [], skills: [] };
   // ---- Search: every word must match somewhere (title, skills, field, who can apply, type, description).
   // Results come as the single best match, all relevant roles, and grouped by field.
@@ -49,7 +58,8 @@
   const shareBtn = document.getElementById('share');
   function setShare() {
     if (!shareBtn || CAT) return;
-    const v = S || D; shareBtn.hidden = !v;
+    const v = S || D; shareBtn.hidden = !v && !EZ;
+    if (!v && EZ) { shareBtn.dataset.url = location.origin + '/?easy=1'; shareBtn.dataset.title = 'Easy-to-start remote AI roles'; return; }
     if (v) { shareBtn.dataset.url = location.origin + '/c/' + slugify(v); shareBtn.dataset.title = 'Remote AI roles in ' + v; }
   }
   if (shareBtn) shareBtn.addEventListener('click', async () => {
@@ -62,12 +72,12 @@
   const tagsOf = (j) => (j.tags && j.tags.length ? j.tags : (j.skills || []).slice(0, 3));
   function sync() {
     if (CAT) { const u = new URL(location.href); Q ? u.searchParams.set('q', Q) : u.searchParams.delete('q'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); return; }
-    const u = new URL(location.href); D ? u.searchParams.set('d', D) : u.searchParams.delete('d'); S ? u.searchParams.set('s', S) : u.searchParams.delete('s'); W ? u.searchParams.set('w', W) : u.searchParams.delete('w'); OPEN ? u.searchParams.set('open', '1') : u.searchParams.delete('open'); NOUS ? u.searchParams.set('nous', '1') : u.searchParams.delete('nous'); Q ? u.searchParams.set('q', Q) : u.searchParams.delete('q'); G === null ? u.searchParams.delete('g') : u.searchParams.set('g', G ? '1' : '0');
+    const u = new URL(location.href); D ? u.searchParams.set('d', D) : u.searchParams.delete('d'); S ? u.searchParams.set('s', S) : u.searchParams.delete('s'); W ? u.searchParams.set('w', W) : u.searchParams.delete('w'); OPEN ? u.searchParams.set('open', '1') : u.searchParams.delete('open'); EZ ? u.searchParams.set('easy', '1') : u.searchParams.delete('easy'); NOUS ? u.searchParams.set('nous', '1') : u.searchParams.delete('nous'); Q ? u.searchParams.set('q', Q) : u.searchParams.delete('q'); G === null ? u.searchParams.delete('g') : u.searchParams.set('g', G ? '1' : '0');
     history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
   }
   function chip(label, n, on, kind) { return `<button type="button" class="fchip${on ? ' on' : ''}" data-k="${kind}" data-v="${esc(label)}" aria-pressed="${on}">${esc(label)}${n != null ? ` <i>${n}</i>` : ''}</button>`; }
   function card(j, words, top) {
-    return `<a class="card${top ? ' topcard' : ''}" href="/j/${esc(j.slug)}"><div>${top ? '<div class="topbadge">★ Best match</div>' : ''}${whereOf(j) ? `<div class="where ${whereCls(whereOf(j))}"><b>${esc(whereOf(j).label)}</b></div>` : ''}<div class="chips" style="margin:0"><span class="chip dom">${esc(j.domain)}</span><span class="chip">${esc(j.job_type || 'Remote')}</span></div>
+    return `<a class="card${top ? ' topcard' : ''}" href="/j/${esc(j.slug)}"><div>${top ? '<div class="topbadge">★ Best match</div>' : ''}${isEasy(j) ? `<div class="ezbadge">🌱 Easy to start${needsKit(j) ? ' · 📱 needs your phone/camera' : ''}</div>` : ''}${whereOf(j) ? `<div class="where ${whereCls(whereOf(j))}"><b>${esc(whereOf(j).label)}</b></div>` : ''}<div class="chips" style="margin:0"><span class="chip dom">${esc(j.domain)}</span><span class="chip">${esc(j.job_type || 'Remote')}</span></div>
       <h3>${mark(j.title, words)}</h3><span class="muted small">${esc(cut(j.about, 160))}</span>
       ${tagsOf(j).length ? `<div class="tags">${tagsOf(j).slice(0, 4).map((t) => `<span>${mark(t, words)}</span>`).join('')}</div>` : ''}</div>
       <div class="pay">${esc(j.pay_text || '')}<small>as posted · ${esc(j.company || '')}</small></div></a>`;
@@ -101,9 +111,11 @@
       let sw = document.getElementById('fsw');
       if (!sw) { sw = document.createElement('div'); sw.id = 'fsw'; sw.className = 'frow swrow'; sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Where you can apply from'); fw.parentNode.insertBefore(sw, fw); }
       const nOpen = inD.filter(openAll).length, nUS = inD.filter(usTied).length;
-      sw.innerHTML = `<label class="sw"><input type="checkbox" data-sw="open"${OPEN ? ' checked' : ''}><span class="tr" aria-hidden="true"></span>🌍 Open to all <i>${nOpen}</i></label>`
+      const nEasy = inD.filter((j) => isEasy(j) && (!OPEN || openAll(j)) && (!NOUS || !usTied(j))).length;
+      sw.innerHTML = (nEasy || EZ ? `<label class="sw ez"><input type="checkbox" data-sw="easy"${EZ ? ' checked' : ''}><span class="tr" aria-hidden="true"></span>🌱 Easy to start <i>${nEasy}</i></label>` : '')
+        + `<label class="sw"><input type="checkbox" data-sw="open"${OPEN ? ' checked' : ''}><span class="tr" aria-hidden="true"></span>🌍 Open to all <i>${nOpen}</i></label>`
         + (nUS && !OPEN ? `<label class="sw"><input type="checkbox" data-sw="nous"${NOUS ? ' checked' : ''}><span class="tr" aria-hidden="true"></span>Hide US-only <i>${nUS}</i></label>` : '');
-      const pool = inD.filter((j) => (!OPEN || openAll(j)) && (!NOUS || !usTied(j)));
+      const pool = inD.filter((j) => (!EZ || isEasy(j)) && (!OPEN || openAll(j)) && (!NOUS || !usTied(j)));
       const wc = {}; pool.forEach((j) => whereKeys(j).forEach((k) => (wc[k] = (wc[k] || 0) + 1)));
       const keys = Object.keys(wc).filter((k) => k !== 'open').sort((a, b) => wc[b] - wc[a]);
       fw.innerHTML = keys.length || W ? `<span class="muted small">Only from:</span>` + chip('Anywhere', null, !W, 'w') + keys.map((k) => chip(k, wc[k], W === k, 'w')).join('') + (W && !wc[W] ? chip(W, 0, true, 'w') : '') : '';
@@ -115,15 +127,15 @@
     const skills = Object.entries(sc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12);
     if (fs) fs.innerHTML = skills.length > 1 || S ? `<span class="muted small">Skills:</span>` + skills.map(([n, c]) => chip(n, c, S === n, 's')).join('') + (S && !sc[S] ? chip(S, 0, true, 's') : '') : '';
     if (fl) fl.hidden = JOBS.length < 2;
-    document.getElementById('count').innerHTML = `${shown.length} role${shown.length === 1 ? '' : 's'}${words.length ? ` for “${esc(Q)}”` : ''}${(!CAT && (D || S)) || W || OPEN || NOUS || Q ? ' · <a href="/" id="clr">clear</a>' : ''}`;
+    document.getElementById('count').innerHTML = `${shown.length} role${shown.length === 1 ? '' : 's'}${words.length ? ` for “${esc(Q)}”` : ''}${(!CAT && (D || S)) || W || OPEN || NOUS || EZ || Q ? ' · <a href="/" id="clr">clear</a>' : ''}`;
     setShare();
-    const clr = document.getElementById('clr'); if (clr) clr.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = false; Q = ''; const qi = document.getElementById('q'); if (qi) qi.value = ''; sync(); draw(); };
+    const clr = document.getElementById('clr'); if (clr) clr.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = EZ = false; Q = ''; const qi = document.getElementById('q'); if (qi) qi.value = ''; sync(); draw(); };
     if (!shown.length) {
       // Nothing matches: say so, and offer the closest fields and the same search without filters.
       const anyAll = words.length ? JOBS.filter((j) => score(j, words)).length : 0;
       list.innerHTML = words.length ? `<div class="empty">No open roles match <b>“${esc(Q)}”</b>${filtered.length !== JOBS.length ? ' with these filters' : ''}.${anyAll && filtered.length !== JOBS.length ? ` <a href="#" id="qall">See ${anyAll} match${anyAll === 1 ? '' : 'es'} without filters</a>.` : ''} Try a shorter word, a skill or a field, or leave your email above to hear when one opens.</div>`
         : CAT ? '<div class="empty">Nothing open here right now. Leave your email above to hear when the next one opens, or <a href="/">see all roles</a>.</div>' : '<div class="empty">No open roles match this filter right now. <a href="/">See all roles</a> or leave your email above to hear when one opens.</div>';
-      const qa = document.getElementById('qall'); if (qa) qa.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = false; sync(); draw(); };
+      const qa = document.getElementById('qall'); if (qa) qa.onclick = (e) => { e.preventDefault(); if (!CAT) D = S = ''; W = ''; OPEN = NOUS = EZ = false; sync(); draw(); };
       return;
     }
     let html = '';
@@ -149,7 +161,7 @@
   const flEl = document.getElementById('filters');
   if (flEl) flEl.addEventListener('change', (e) => {
     const c = e.target.closest('input[data-sw]'); if (!c) return;
-    if (c.dataset.sw === 'open') { OPEN = c.checked; if (OPEN) NOUS = false; } else { NOUS = c.checked; }
+    if (c.dataset.sw === 'easy') { EZ = c.checked; } else if (c.dataset.sw === 'open') { OPEN = c.checked; if (OPEN) NOUS = false; } else { NOUS = c.checked; }
     sync(); draw();
   });
   if (flEl) flEl.addEventListener('click', (e) => {
